@@ -5,6 +5,24 @@
 
 ---
 
+## Unreleased: Archive Dependency Security Updates (2026-12-28)
+
+Security advisories published since v0.26.0 affect both archive libraries, and the security
+audit in CI failed because of them. Downloads are compared with a fixed checksum before they are
+extracted, which limits the risk.
+
+- The embedded `adm-zip` is now 0.6.1 instead of 0.6.0. The new version also rejects ZIP files with
+  duplicate entry names.
+- `tar` is now `^8.2.3` instead of `^7.5.22`. This is a new major version without dependencies of
+  its own, and it needs Node 22, as this package already does. Extraction uses its new option names
+  `cwd` and `onEntry`.
+- A new integration test extracts a tar archive laid out like the Unix llama.cpp releases, with
+  links between library files and an executable. It does not run on Windows.
+
+The public API is unchanged.
+
+---
+
 ## v0.26.0: Diffusion Stuck-Job Watchdog and Wrapper Access Control (2026-08-22)
 
 Items 1–3 of the 2026-08-22 follow-up triage (`ISSUE-diffusion-followups.md`): a new public

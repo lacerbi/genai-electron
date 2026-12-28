@@ -184,10 +184,10 @@ describe('ZIP worker routing', () => {
       workerData: {
         archivePath: '/tmp/runtime.zip',
         extractTo: '/tmp/extract',
-        admZipGlobalKey: '__genai_electron_adm_zip_0_6_0__',
+        admZipGlobalKey: '__genai_electron_adm_zip_0_6_1__',
       },
     });
-    expect(workerCall.source).toContain('adm-zip 0.6.0 embedded by genai-electron');
+    expect(workerCall.source).toContain('adm-zip 0.6.1 embedded by genai-electron');
     expect(workerCall.source).not.toContain('admZipModuleUrl');
     expect(settlingCalls).toBe(1);
     expect(workerTerminateCalls).toBe(1);

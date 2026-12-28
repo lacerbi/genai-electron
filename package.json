@@ -76,7 +76,7 @@
     "@eslint/js": "^10.0.1",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.10.2",
-    "adm-zip": "0.6.0",
+    "adm-zip": "0.6.1",
     "cross-env": "^10.1.0",
     "electron": "43.2.0",
     "esbuild": "0.28.1",
@@ -97,6 +97,6 @@
   ],
   "dependencies": {
     "@huggingface/gguf": "^0.3.2",
-    "tar": "^7.5.22"
+    "tar": "^8.2.3"
   }
 }

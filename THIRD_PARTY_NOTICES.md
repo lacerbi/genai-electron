@@ -2,10 +2,10 @@
 
 genai-electron includes the following third-party software in generated runtime code.
 
-## adm-zip 0.6.0
+## adm-zip 0.6.1
 
 The self-contained ZIP worker embeds code generated from
-[adm-zip](https://github.com/cthackers/adm-zip) version 0.6.0. The exact embedded version and
+[adm-zip](https://github.com/cthackers/adm-zip) version 0.6.1. The exact embedded version and
 payload hash are recorded in the generated worker source. adm-zip is distributed under the MIT
 License:
 

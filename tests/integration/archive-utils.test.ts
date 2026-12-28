@@ -3,7 +3,17 @@
  */
 
 import AdmZip from 'adm-zip';
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readlink,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as tar from 'tar';
@@ -209,6 +219,45 @@ describe('archive-utils integration', () => {
     );
     await expect(extractArchive(secondTarPath, extractTo)).resolves.toEqual(['second.txt']);
   });
+
+  // Windows lets only some users create symbolic links, and its releases are ZIP files.
+  (process.platform === 'win32' ? it.skip : it)(
+    'keeps library links and executable bits of a Unix release archive',
+    async () => {
+      const release = path.join(tempRoot, 'unix-release', 'llama-b1');
+      const archive = path.join(tempRoot, 'unix-release.tar.gz');
+      const extractTo = path.join(tempRoot, 'extract-unix-release');
+      await mkdir(release, { recursive: true });
+      await writeFile(path.join(release, BINARY_NAME), BINARY_CONTENT, { mode: 0o755 });
+      await writeFile(path.join(release, 'libllama.so.0.0.1'), 'library fixture\n');
+      await symlink('libllama.so.0.0.1', path.join(release, 'libllama.so.0'));
+      await symlink('libllama.so.0', path.join(release, 'libllama.so'));
+      await tar.c({ file: archive, cwd: path.dirname(release), gzip: true }, ['llama-b1']);
+
+      let extractedFiles: readonly string[] = [];
+      const binaryPath = await extractBinary(
+        archive,
+        extractTo,
+        [BINARY_NAME],
+        undefined,
+        (files) => {
+          extractedFiles = files;
+        }
+      );
+
+      expect([...extractedFiles].sort()).toEqual([
+        `llama-b1/${BINARY_NAME}`,
+        'llama-b1/libllama.so.0.0.1',
+      ]);
+      expect((await stat(binaryPath)).mode & 0o111).not.toBe(0);
+      await expect(readlink(path.join(extractTo, 'llama-b1', 'libllama.so'))).resolves.toBe(
+        'libllama.so.0'
+      );
+      await expect(readFile(path.join(extractTo, 'llama-b1', 'libllama.so'), 'utf8')).resolves.toBe(
+        'library fixture\n'
+      );
+    }
+  );
 
   it('keeps traversal-like ZIP entries inside the extraction root', async () => {
     const extractTo = path.join(tempRoot, 'contained-zip');

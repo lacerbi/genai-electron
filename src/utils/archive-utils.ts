@@ -316,8 +316,8 @@ export async function extractBinary(
       extractedFiles = [];
       await tar.x({
         file: archivePath,
-        C: extractTo,
-        onReadEntry: (entry) => {
+        cwd: extractTo,
+        onEntry: (entry) => {
           if (
             entry.type === 'File' ||
             entry.type === 'OldFile' ||
@@ -390,8 +390,8 @@ export async function extractArchive(
       const files: string[] = [];
       await tar.x({
         file: archivePath,
-        C: extractTo,
-        onReadEntry: (entry) => {
+        cwd: extractTo,
+        onEntry: (entry) => {
           if (
             entry.type === 'File' ||
             entry.type === 'OldFile' ||

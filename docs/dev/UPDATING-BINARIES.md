@@ -26,7 +26,7 @@ Starting with llama.cpp **b7956**, macOS and Linux binaries use **`.tar.gz`** fo
 
 `adm-zip` is embedded third-party code even though it no longer appears in production dependency
 audits. Treat updates as security-sensitive generated-code changes. The current build inputs are
-exact-pinned `adm-zip` 0.6.0 and esbuild 0.28.1 in `devDependencies`.
+exact-pinned `adm-zip` 0.6.1 and esbuild 0.28.1 in `devDependencies`.
 
 1. Review the upstream release, license, and security impact. Update exact pins with
    `npm install --save-dev --save-exact adm-zip@<version> esbuild@<version>` only when the selected
