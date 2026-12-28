@@ -275,7 +275,8 @@ describe('BinaryManager dependency cache integration', () => {
       const url = 'fixture://llama-unix.tar.gz';
       const release = path.join(tempRoot, 'unix', 'llama-b1');
       const archivePath = path.join(tempRoot, 'unix.tar.gz');
-      const library = path.join(binaryRoots.diffusion, 'libllama.so.0');
+      binaryRoots.llama = path.join(tempRoot, 'binaries', 'llama-unix');
+      const library = path.join(binaryRoots.llama, 'libllama.so.0');
       await mkdir(release, { recursive: true });
       await writeFile(path.join(release, 'llama-server'), 'binary fixture\n', { mode: 0o755 });
       await writeFile(path.join(release, 'libllama.so.0.0.1'), 'library fixture\n');
@@ -286,7 +287,7 @@ describe('BinaryManager dependency cache integration', () => {
       requiredLibrary = 'libllama.so.0';
       const install = (): Promise<string> =>
         new BinaryManager({
-          type: 'diffusion',
+          type: 'llama',
           binaryName: 'llama-server',
           platformKey: 'integration-test-unix',
           variants: [{ type: 'cpu', url, checksum }],
