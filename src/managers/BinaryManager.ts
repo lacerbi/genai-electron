@@ -58,6 +58,11 @@ interface ValidationCache {
   phase2Passed?: boolean;
   /** Binary version tag (e.g., 'b7956') — added for cache invalidation on upgrades */
   version?: string;
+  /**
+   * Set by versions that keep the library links intact. Versions up to v0.26.0 broke them after
+   * validation. Their caches do not have this field, so their installations are checked once more.
+   */
+  linksValidated?: boolean;
 }
 
 interface DependencyManifestEntry {
@@ -484,7 +489,18 @@ export class BinaryManager {
           const currentChecksum = await calculateChecksum(binaryPath);
           signal?.throwIfAborted();
 
-          if (currentChecksum === validationCache.checksum) {
+          // If the installation passes validation below in spite of a broken link, the server does not
+          // need that link. The field is then set, so that the next start does not test it again.
+          let linksBroken = false;
+          if (!validationCache.linksValidated) {
+            await this.removeLeftoverExtractions(binaryPath);
+            linksBroken = await this.hasBrokenLinks(path.dirname(binaryPath));
+            signal?.throwIfAborted();
+          }
+
+          if (linksBroken) {
+            this.log('The installation has broken library links, re-validating...', 'warn');
+          } else if (currentChecksum === validationCache.checksum) {
             // Cache is valid - skip validation tests
             this.log('Using cached validation result (binary verified)', 'info');
             this.log(
@@ -505,6 +521,7 @@ export class BinaryManager {
         // The exec bit is restored first so a POSIX install that was extracted without
         // permissions re-validates instead of masquerading as a broken binary.
         await this.ensureExecutablePermission(binaryPath);
+        await this.removeLeftoverExtractions(binaryPath);
         const works = await this.testBinary(binaryPath, signal);
         signal?.throwIfAborted();
         if (works) {
@@ -520,6 +537,7 @@ export class BinaryManager {
             phase1Passed: true,
             phase2Passed: this.config.testModelPath ? true : undefined,
             version: this.config.version,
+            linksValidated: true,
           });
 
           this.log('Binary validated successfully', 'info');
@@ -948,6 +966,40 @@ export class BinaryManager {
   }
 
   /**
+   * Remove extraction directories that were left behind when the process was killed.
+   *
+   * Library links that an older version broke lead into these directories. While they exist, the
+   * installation seems to work, so they have to go before it is checked or tested.
+   */
+  private async removeLeftoverExtractions(binaryPath: string): Promise<void> {
+    for (const variant of this.config.variants) {
+      await cleanupExtraction(`${binaryPath}.${variant.type}.extract`).catch(() => void 0);
+    }
+  }
+
+  /**
+   * Whether a link in an installed directory, or in a directory below it, leads nowhere.
+   *
+   * Up to v0.26.0, installing a Unix release left its library links like that. The binary itself was
+   * intact, so its checksum matched, but it could not start. Links to directories are not followed.
+   */
+  private async hasBrokenLinks(directory: string): Promise<boolean> {
+    if (process.platform === 'win32') return false;
+    try {
+      for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+        const entryPath = path.join(directory, entry.name);
+        const isBroken = entry.isDirectory()
+          ? await this.hasBrokenLinks(entryPath)
+          : entry.isSymbolicLink() && !(await fileExists(entryPath));
+        if (isBroken) return true;
+      }
+    } catch (error) {
+      this.log(`Could not check the library links in ${directory}: ${error}`, 'warn');
+    }
+    return false;
+  }
+
+  /**
    * Best-effort cleanup for artifacts left if the process was killed after a
    * candidate had been installed but before its normal cleanup completed.
    *
@@ -1138,6 +1190,7 @@ export class BinaryManager {
               phase1Passed: true,
               phase2Passed: this.config.testModelPath ? true : undefined,
               version: this.config.version,
+              linksValidated: true,
             } satisfies ValidationCache,
             null,
             2

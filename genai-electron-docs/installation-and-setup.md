@@ -12,7 +12,7 @@ npm install genai-electron
 
 **Peer dependency for root manager APIs**:
 ```bash
-npm install electron@>=25.0.0
+npm install "electron@>=35.0.0"  # the first version with Node.js 22
 ```
 
 Electron is optional when an application imports only `genai-electron/llama-server-launch` or
@@ -126,6 +126,8 @@ await llamaServer.start({
 
 **Validation Caching**:
 After first successful validation, subsequent starts skip expensive tests and only verify binary integrity via checksum. Use `forceValidation: true` to re-run full tests after driver updates.
+
+On Linux and macOS, an install made by v0.26.0 or earlier is also checked for library links that lead nowhere. If there is one, the tests run again, and if they fail, the binary is downloaded again. That needs a network connection.
 
 Provisioning messages are also written to `llama-server.log` or
 `diffusion-server.log` from the beginning of `start()`, including failed

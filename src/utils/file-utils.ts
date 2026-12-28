@@ -148,8 +148,9 @@ export async function copyDirectory(fromDir: string, toDir: string): Promise<voi
     // Ensure destination directory exists
     await ensureDirectory(toDir);
 
-    // Copy all contents recursively
-    await cp(fromDir, toDir, { recursive: true });
+    // Without verbatimSymlinks, a relative link would become an absolute one into fromDir, which breaks
+    // as soon as that directory is moved or deleted.
+    await cp(fromDir, toDir, { recursive: true, verbatimSymlinks: true });
   } catch (error) {
     throw new FileSystemError(`Failed to copy directory from ${fromDir} to ${toDir}`, {
       fromPath: fromDir,

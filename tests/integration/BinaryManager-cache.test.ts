@@ -5,11 +5,23 @@
 import { jest } from '@jest/globals';
 import { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { copyFile, mkdtemp, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import {
+  copyFile,
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  readlink,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
+import * as tar from 'tar';
 import type { BinaryManagerConfig } from '../../src/managers/BinaryManager.js';
 import type { BinaryProgressEvent } from '../../src/types/index.js';
 
@@ -52,8 +64,11 @@ type MockChildProcess = EventEmitter & {
 
 const mockSpawn = jest.fn();
 let requireRuntimeBesideCommand = false;
+/** A library without which the fixture binary does not start, as with a real one. */
+let requiredLibrary: string | undefined;
 
 function createSuccessfulChildProcess(command: string): MockChildProcess {
+  const starts = !requiredLibrary || existsSync(path.join(path.dirname(command), requiredLibrary));
   if (requireRuntimeBesideCommand) {
     expect(readFileSync(path.join(path.dirname(command), 'runtime.dll'), 'utf8')).toBe(
       'runtime fixture\n'
@@ -70,8 +85,9 @@ function createSuccessfulChildProcess(command: string): MockChildProcess {
   });
 
   setImmediate(() => {
-    child.stdout.emit('data', Buffer.from('version 1.0\n'));
-    child.emit('exit', 0, null);
+    if (starts) child.stdout.emit('data', Buffer.from('version 1.0\n'));
+    else child.stderr.emit('data', Buffer.from('error while loading shared libraries\n'));
+    child.emit('exit', starts ? 0 : 127, null);
   });
 
   return child;
@@ -118,6 +134,8 @@ describe('BinaryManager dependency cache integration', () => {
 
   beforeEach(() => {
     requireRuntimeBesideCommand = false;
+    requiredLibrary = undefined;
+    mockDownload.mockClear();
     mockDownload.mockImplementation(copyFixtureArchive);
     mockSpawn.mockImplementation(createSuccessfulChildProcess);
   });
@@ -249,4 +267,112 @@ describe('BinaryManager dependency cache integration', () => {
     ]);
     expect((await readdir(binaryRoots.llama)).filter((file) => file.endsWith('.tmp'))).toEqual([]);
   }, 15_000);
+
+  // Windows lets only some users create symbolic links, and its releases are ZIP files without any.
+  const describeOnUnix = process.platform === 'win32' ? describe.skip : describe;
+  describeOnUnix('library links of a Unix release', () => {
+    const url = 'fixture://llama-unix.tar.gz';
+    const goneTarget = '/gone/llama-server.cpu.extract/llama-b1/libllama.so.0.0.1';
+    let checksum: string;
+    let library: string;
+    let previousRoot: string;
+
+    beforeAll(async () => {
+      const release = path.join(tempRoot, 'unix', 'llama-b1');
+      const archivePath = path.join(tempRoot, 'unix.tar.gz');
+      await mkdir(path.join(release, 'backends'), { recursive: true });
+      await writeFile(path.join(release, 'llama-server'), 'binary fixture\n', { mode: 0o755 });
+      await writeFile(path.join(release, 'libllama.so.0.0.1'), 'library fixture\n');
+      await symlink('libllama.so.0.0.1', path.join(release, 'libllama.so.0'));
+      await writeFile(path.join(release, 'backends', 'libcpu.so.1'), 'backend fixture\n');
+      await symlink('libcpu.so.1', path.join(release, 'backends', 'libcpu.so'));
+      await tar.c({ file: archivePath, cwd: path.dirname(release), gzip: true }, ['llama-b1']);
+      fixtureArchives.set(url, archivePath);
+      checksum = await sha256(archivePath);
+    });
+
+    beforeEach(async () => {
+      previousRoot = binaryRoots.llama;
+      binaryRoots.llama = await mkdtemp(path.join(tempRoot, 'binaries', 'llama-unix-'));
+      library = path.join(binaryRoots.llama, 'libllama.so.0');
+      requiredLibrary = 'libllama.so.0';
+      await install();
+      mockDownload.mockClear();
+      mockSpawn.mockClear();
+    });
+
+    afterEach(() => {
+      binaryRoots.llama = previousRoot;
+    });
+
+    const install = (): Promise<string> =>
+      new BinaryManager({
+        type: 'llama',
+        binaryName: 'llama-server',
+        platformKey: 'integration-test-unix',
+        variants: [{ type: 'cpu', url, checksum }],
+      }).ensureBinary();
+
+    /** Versions up to 0.26.0 left links to the extraction directory, and a cache without this field. */
+    const breakLikeAnOldVersion = async (link: string, target: string): Promise<void> => {
+      await rm(link);
+      await symlink(target, link);
+      const cachePath = path.join(binaryRoots.llama, '.validation.json');
+      const cache = JSON.parse(await readFile(cachePath, 'utf8')) as Record<string, unknown>;
+      expect(cache.linksValidated).toBe(true);
+      delete cache.linksValidated;
+      await writeFile(cachePath, JSON.stringify(cache));
+    };
+
+    it('keeps the links, and uses an intact install as it is', async () => {
+      await expect(readFile(library, 'utf8')).resolves.toBe('library fixture\n');
+      await expect(readlink(library)).resolves.toBe('libllama.so.0.0.1');
+
+      await install();
+      expect(mockSpawn).not.toHaveBeenCalled();
+      expect(mockDownload).not.toHaveBeenCalled();
+    });
+
+    it('replaces an install in which an old version broke the links', async () => {
+      await breakLikeAnOldVersion(library, goneTarget);
+
+      await install();
+      expect(mockDownload).toHaveBeenCalledTimes(1);
+      await expect(readlink(library)).resolves.toBe('libllama.so.0.0.1');
+      await expect(readFile(library, 'utf8')).resolves.toBe('library fixture\n');
+    });
+
+    it('finds a broken link in a subdirectory', async () => {
+      const backend = path.join(binaryRoots.llama, 'backends', 'libcpu.so');
+      requiredLibrary = path.join('backends', 'libcpu.so');
+      await breakLikeAnOldVersion(backend, goneTarget);
+
+      await install();
+      expect(mockDownload).toHaveBeenCalledTimes(1);
+      await expect(readFile(backend, 'utf8')).resolves.toBe('backend fixture\n');
+    });
+
+    it('is not misled by an extraction directory that was left behind', async () => {
+      const extracted = path.join(binaryRoots.llama, 'llama-server.cpu.extract');
+      await mkdir(extracted);
+      await writeFile(path.join(extracted, 'libllama.so.0.0.1'), 'library fixture\n');
+      await breakLikeAnOldVersion(library, path.join(extracted, 'libllama.so.0.0.1'));
+
+      await install();
+      expect(existsSync(extracted)).toBe(false);
+      await expect(readlink(library)).resolves.toBe('libllama.so.0.0.1');
+      await expect(readFile(library, 'utf8')).resolves.toBe('library fixture\n');
+    });
+
+    it('tests an install only once because of a broken link that the server does not need', async () => {
+      const backend = path.join(binaryRoots.llama, 'backends', 'libcpu.so');
+      await breakLikeAnOldVersion(backend, goneTarget);
+
+      await install();
+      expect(mockSpawn).toHaveBeenCalledTimes(1);
+      await install();
+      expect(mockSpawn).toHaveBeenCalledTimes(1);
+      expect(mockDownload).not.toHaveBeenCalled();
+    });
+  });
 });
