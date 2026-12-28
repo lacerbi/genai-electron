@@ -24,7 +24,7 @@ Complements [genai-lite](https://github.com/lacerbi/genai-lite) for API abstract
 
 ```bash
 npm install genai-electron
-npm install electron@>=25.0.0  # Required only for the package root/manager APIs
+npm install "electron@>=35.0.0"  # Required only for the package root/manager APIs
 ```
 
 ## Quick Start

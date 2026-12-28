@@ -1621,7 +1621,7 @@ genai-electron/
 ```json
 {
   "peerDependencies": {
-    "electron": ">=25.0.0"
+    "electron": ">=35.0.0"
   }
 }
 ```

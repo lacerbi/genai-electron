@@ -12,7 +12,7 @@ npm install genai-electron
 
 **Peer dependency for root manager APIs**:
 ```bash
-npm install electron@>=25.0.0
+npm install "electron@>=35.0.0"  # the first version with Node.js 22
 ```
 
 Electron is optional when an application imports only `genai-electron/llama-server-launch` or

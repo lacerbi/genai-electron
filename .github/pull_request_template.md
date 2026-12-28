@@ -25,7 +25,7 @@ Fixes # (issue)
 ## Platform-Specific Testing
 
 - [ ] I have tested on multiple platforms (Windows, macOS, Linux) where applicable.
-- [ ] I have verified compatibility with Electron >=25.0.0.
+- [ ] I have verified compatibility with Electron >=35.0.0.
 - [ ] I have verified compatibility with Node.js >=22.0.0.
 
 ## Security

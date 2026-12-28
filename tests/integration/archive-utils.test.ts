@@ -259,6 +259,16 @@ describe('archive-utils integration', () => {
     }
   );
 
+  it('fails when a file of a tar.gz archive cannot be written', async () => {
+    const extractTo = path.join(tempRoot, 'blocked-tar');
+    // A directory with content stands where a file belongs.
+    await mkdir(path.join(extractTo, 'nested', 'message.txt', 'occupied'), { recursive: true });
+
+    await expect(extractArchive(tarPath, extractTo)).rejects.toMatchObject({
+      details: { error: expect.stringContaining('nested/message.txt') },
+    });
+  });
+
   it('keeps traversal-like ZIP entries inside the extraction root', async () => {
     const extractTo = path.join(tempRoot, 'contained-zip');
 

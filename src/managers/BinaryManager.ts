@@ -484,7 +484,9 @@ export class BinaryManager {
           const currentChecksum = await calculateChecksum(binaryPath);
           signal?.throwIfAborted();
 
-          if (currentChecksum === validationCache.checksum) {
+          if (await this.hasBrokenLinks(path.dirname(binaryPath))) {
+            this.log('The installation has broken library links, re-validating...', 'warn');
+          } else if (currentChecksum === validationCache.checksum) {
             // Cache is valid - skip validation tests
             this.log('Using cached validation result (binary verified)', 'info');
             this.log(
@@ -945,6 +947,26 @@ export class BinaryManager {
       await deleteFile(dependencyArchivePath).catch(() => void 0);
     }
     await cleanupExtraction(extractDir).catch(() => void 0);
+  }
+
+  /**
+   * Whether a link in an installed directory leads nowhere.
+   *
+   * Up to v0.26.0, installing a Unix release left its library links like that. The binary itself was
+   * intact, so its checksum matched, but it could not start.
+   */
+  private async hasBrokenLinks(directory: string): Promise<boolean> {
+    if (process.platform === 'win32') return false;
+    try {
+      for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+        if (entry.isSymbolicLink() && !(await fileExists(path.join(directory, entry.name)))) {
+          return true;
+        }
+      }
+    } catch (error) {
+      this.log(`Could not check the library links in ${directory}: ${error}`, 'warn');
+    }
+    return false;
   }
 
   /**

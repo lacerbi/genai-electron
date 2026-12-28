@@ -19,7 +19,7 @@ body:
           required: true
         - label: I am using a supported version of Node.js (>=22.0.0).
           required: true
-        - label: I am using a supported version of Electron (>=25.0.0).
+        - label: I am using a supported version of Electron (>=35.0.0).
           required: true
 
   - type: textarea

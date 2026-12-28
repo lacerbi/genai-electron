@@ -58,7 +58,7 @@ node --version  # Should show v22.13.0 or newer
 npm --version   # Should show 10.x.x or higher
 ```
 
-**Note**: Electron 25+ remains a consumer peer for root manager APIs. The root repository installs
+**Note**: Electron 35+ remains a consumer peer for root manager APIs. The root repository installs
 exact Electron 43.2.0 as a development dependency, while the example app owns its application
 runtime version. No global Electron installation is needed.
 

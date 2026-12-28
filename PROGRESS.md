@@ -5,6 +5,20 @@
 
 ---
 
+## Unreleased: Working Installs on Linux and macOS (2026-12-28)
+
+- **llama-server did not start after it was installed from a Unix release.** Copying the extracted
+  files turned the relative links between the libraries into absolute links to the temporary
+  directory, which is deleted right afterwards. The check before that copy passed, so nothing was
+  reported. The links are now copied as they are. An existing install with broken links is
+  recognised and downloaded again at the next start. Checked with the b9860 release for
+  Ubuntu x64: before the fix the installed server does not start, after it, it does.
+- A file in a tar archive that cannot be written is now an error. Before, it was left out silently.
+- The `electron` peer dependency is now `>=35.0.0` instead of `>=25.0.0`. Electron 35 is the first
+  version with Node.js 22, which this package and `tar` 8 need.
+
+---
+
 ## Unreleased: Archive Dependency Security Updates (2026-12-28)
 
 Security advisories published since v0.26.0 affect both archive libraries, and the security

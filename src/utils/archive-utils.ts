@@ -247,6 +247,41 @@ function detectArchiveFormat(filePath: string): 'zip' | 'tar.gz' {
 }
 
 /**
+ * Extract a tar.gz archive
+ *
+ * tar itself only warns about an entry that it could not extract. Here that is an error, except for
+ * symbolic links: tar refuses a link to something that is a link already. In the llama.cpp releases
+ * that affects names such as libllama.so, which nothing needs at run time. If a link that is needed
+ * is missing, the binary fails its test.
+ *
+ * @returns Normalized archive-relative paths of the extracted files, without links
+ */
+async function extractTar(archivePath: string, extractTo: string): Promise<string[]> {
+  const files: string[] = [];
+  const problems: string[] = [];
+  await tar.x({
+    file: archivePath,
+    cwd: extractTo,
+    onEntry: (entry) => {
+      if (entry.type === 'File' || entry.type === 'OldFile' || entry.type === 'ContiguousFile') {
+        files.push(
+          path.posix.normalize(`/${entry.path.replaceAll('\\', '/')}`).replace(/^\/+/, '')
+        );
+      }
+    },
+    onwarn: (code, message, data) => {
+      const entry = data.entry as { type?: string; path?: string } | undefined;
+      if (code === 'TAR_ENTRY_INFO' || entry?.type === 'SymbolicLink') return;
+      problems.push(`${entry?.path ?? 'archive'}: ${message}`);
+    },
+  });
+  if (problems.length > 0) {
+    throw new Error(`Could not extract everything: ${problems.slice(0, 3).join('; ')}`);
+  }
+  return files;
+}
+
+/**
  * Get the appropriate archive file extension for a URL
  *
  * @param url - Download URL to check
@@ -313,22 +348,7 @@ export async function extractBinary(
     const format = detectArchiveFormat(archivePath);
     let extractedFiles: string[];
     if (format === 'tar.gz') {
-      extractedFiles = [];
-      await tar.x({
-        file: archivePath,
-        cwd: extractTo,
-        onEntry: (entry) => {
-          if (
-            entry.type === 'File' ||
-            entry.type === 'OldFile' ||
-            entry.type === 'ContiguousFile'
-          ) {
-            extractedFiles.push(
-              path.posix.normalize(`/${entry.path.replaceAll('\\', '/')}`).replace(/^\/+/, '')
-            );
-          }
-        },
-      });
+      extractedFiles = await extractTar(archivePath, extractTo);
     } else {
       extractedFiles = await extractZipInWorker(archivePath, extractTo, onProgress, onSettling);
     }
@@ -387,23 +407,7 @@ export async function extractArchive(
 
     const format = detectArchiveFormat(archivePath);
     if (format === 'tar.gz') {
-      const files: string[] = [];
-      await tar.x({
-        file: archivePath,
-        cwd: extractTo,
-        onEntry: (entry) => {
-          if (
-            entry.type === 'File' ||
-            entry.type === 'OldFile' ||
-            entry.type === 'ContiguousFile'
-          ) {
-            files.push(
-              path.posix.normalize(`/${entry.path.replaceAll('\\', '/')}`).replace(/^\/+/, '')
-            );
-          }
-        },
-      });
-      return files;
+      return await extractTar(archivePath, extractTo);
     } else {
       return await extractZipInWorker(archivePath, extractTo, onProgress, onSettling);
     }
