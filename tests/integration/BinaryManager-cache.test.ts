@@ -269,45 +269,110 @@ describe('BinaryManager dependency cache integration', () => {
   }, 15_000);
 
   // Windows lets only some users create symbolic links, and its releases are ZIP files without any.
-  (process.platform === 'win32' ? it.skip : it)(
-    'keeps library links working after a Unix install, and repairs an install where they broke',
-    async () => {
-      const url = 'fixture://llama-unix.tar.gz';
+  const describeOnUnix = process.platform === 'win32' ? describe.skip : describe;
+  describeOnUnix('library links of a Unix release', () => {
+    const url = 'fixture://llama-unix.tar.gz';
+    const goneTarget = '/gone/llama-server.cpu.extract/llama-b1/libllama.so.0.0.1';
+    let checksum: string;
+    let library: string;
+    let previousRoot: string;
+
+    beforeAll(async () => {
       const release = path.join(tempRoot, 'unix', 'llama-b1');
       const archivePath = path.join(tempRoot, 'unix.tar.gz');
-      binaryRoots.llama = path.join(tempRoot, 'binaries', 'llama-unix');
-      const library = path.join(binaryRoots.llama, 'libllama.so.0');
-      await mkdir(release, { recursive: true });
+      await mkdir(path.join(release, 'backends'), { recursive: true });
       await writeFile(path.join(release, 'llama-server'), 'binary fixture\n', { mode: 0o755 });
       await writeFile(path.join(release, 'libllama.so.0.0.1'), 'library fixture\n');
       await symlink('libllama.so.0.0.1', path.join(release, 'libllama.so.0'));
+      await writeFile(path.join(release, 'backends', 'libcpu.so.1'), 'backend fixture\n');
+      await symlink('libcpu.so.1', path.join(release, 'backends', 'libcpu.so'));
       await tar.c({ file: archivePath, cwd: path.dirname(release), gzip: true }, ['llama-b1']);
       fixtureArchives.set(url, archivePath);
-      const checksum = await sha256(archivePath);
-      requiredLibrary = 'libllama.so.0';
-      const install = (): Promise<string> =>
-        new BinaryManager({
-          type: 'llama',
-          binaryName: 'llama-server',
-          platformKey: 'integration-test-unix',
-          variants: [{ type: 'cpu', url, checksum }],
-        }).ensureBinary();
+      checksum = await sha256(archivePath);
+    });
 
+    beforeEach(async () => {
+      previousRoot = binaryRoots.llama;
+      binaryRoots.llama = await mkdtemp(path.join(tempRoot, 'binaries', 'llama-unix-'));
+      library = path.join(binaryRoots.llama, 'libllama.so.0');
+      requiredLibrary = 'libllama.so.0';
       await install();
+      mockDownload.mockClear();
+      mockSpawn.mockClear();
+    });
+
+    afterEach(() => {
+      binaryRoots.llama = previousRoot;
+    });
+
+    const install = (): Promise<string> =>
+      new BinaryManager({
+        type: 'llama',
+        binaryName: 'llama-server',
+        platformKey: 'integration-test-unix',
+        variants: [{ type: 'cpu', url, checksum }],
+      }).ensureBinary();
+
+    /** Versions up to 0.26.0 left links to the extraction directory, and a cache without this field. */
+    const breakLikeAnOldVersion = async (link: string, target: string): Promise<void> => {
+      await rm(link);
+      await symlink(target, link);
+      const cachePath = path.join(binaryRoots.llama, '.validation.json');
+      const cache = JSON.parse(await readFile(cachePath, 'utf8')) as Record<string, unknown>;
+      expect(cache.linksValidated).toBe(true);
+      delete cache.linksValidated;
+      await writeFile(cachePath, JSON.stringify(cache));
+    };
+
+    it('keeps the links, and uses an intact install as it is', async () => {
       await expect(readFile(library, 'utf8')).resolves.toBe('library fixture\n');
       await expect(readlink(library)).resolves.toBe('libllama.so.0.0.1');
 
-      // An intact install is used as it is.
+      await install();
+      expect(mockSpawn).not.toHaveBeenCalled();
+      expect(mockDownload).not.toHaveBeenCalled();
+    });
+
+    it('replaces an install in which an old version broke the links', async () => {
+      await breakLikeAnOldVersion(library, goneTarget);
+
       await install();
       expect(mockDownload).toHaveBeenCalledTimes(1);
-
-      // Versions up to 0.26.0 left links to the temporary extraction directory.
-      await rm(library);
-      await symlink('/gone/llama-server.cpu.extract/llama-b1/libllama.so.0.0.1', library);
-      await install();
-      expect(mockDownload).toHaveBeenCalledTimes(2);
+      await expect(readlink(library)).resolves.toBe('libllama.so.0.0.1');
       await expect(readFile(library, 'utf8')).resolves.toBe('library fixture\n');
-    },
-    15_000
-  );
+    });
+
+    it('finds a broken link in a subdirectory', async () => {
+      const backend = path.join(binaryRoots.llama, 'backends', 'libcpu.so');
+      requiredLibrary = path.join('backends', 'libcpu.so');
+      await breakLikeAnOldVersion(backend, goneTarget);
+
+      await install();
+      expect(mockDownload).toHaveBeenCalledTimes(1);
+      await expect(readFile(backend, 'utf8')).resolves.toBe('backend fixture\n');
+    });
+
+    it('is not misled by an extraction directory that was left behind', async () => {
+      const extracted = path.join(binaryRoots.llama, 'llama-server.cpu.extract');
+      await mkdir(extracted);
+      await writeFile(path.join(extracted, 'libllama.so.0.0.1'), 'library fixture\n');
+      await breakLikeAnOldVersion(library, path.join(extracted, 'libllama.so.0.0.1'));
+
+      await install();
+      expect(existsSync(extracted)).toBe(false);
+      await expect(readlink(library)).resolves.toBe('libllama.so.0.0.1');
+      await expect(readFile(library, 'utf8')).resolves.toBe('library fixture\n');
+    });
+
+    it('tests an install only once because of a broken link that the server does not need', async () => {
+      const backend = path.join(binaryRoots.llama, 'backends', 'libcpu.so');
+      await breakLikeAnOldVersion(backend, goneTarget);
+
+      await install();
+      expect(mockSpawn).toHaveBeenCalledTimes(1);
+      await install();
+      expect(mockSpawn).toHaveBeenCalledTimes(1);
+      expect(mockDownload).not.toHaveBeenCalled();
+    });
+  });
 });
